@@ -30,6 +30,55 @@ function calculateProbabilityIndex(scores: NicheScores): number {
   return Math.round(index * 100) / 100;
 }
 
+// Fallback niche data when AI fails
+function getFallbackNiches(platform: Platform): NicheCandidate[] {
+  const nicheTemplates = [
+    {
+      name: "AI Tools & Automation",
+      description: "Tutorials and reviews of AI tools for productivity and automation. High demand from professionals and businesses looking to optimize workflows.",
+    },
+    {
+      name: "Personal Finance for Gen Z",
+      description: "Financial education content targeting young adults. Covers budgeting, investing basics, and building wealth from scratch.",
+    },
+    {
+      name: "Home Workout & Fitness",
+      description: "No-equipment workout routines and fitness tips for busy professionals. Focus on quick, effective exercises.",
+    },
+    {
+      name: "Tech Productivity Hacks",
+      description: "Tips and tricks for maximizing productivity using technology. App reviews, workflow optimizations, and time-saving techniques.",
+    },
+    {
+      name: "Sustainable Living",
+      description: "Eco-friendly lifestyle tips, zero-waste solutions, and sustainable product reviews. Growing audience interest.",
+    },
+  ];
+
+  return nicheTemplates.map((niche, index) => {
+    const baseScores: NicheScores = {
+      demand: 7 + (index % 3),
+      competition: 3 + (index % 4),
+      content_velocity: 6 + (index % 3),
+      monetization_depth: 7 + (index % 3),
+      platform_fit: 8,
+      sustainability: 6 + (index % 3),
+      scalability: 7 + (index % 3),
+      compliance_risk: 1 + (index % 3),
+    };
+
+    return {
+      id: generateId(),
+      name: niche.name,
+      description: niche.description,
+      platform,
+      scores: baseScores,
+      probability_index: calculateProbabilityIndex(baseScores),
+      mvp_recommendation: index === 0,
+    };
+  });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -42,10 +91,19 @@ export async function POST(request: NextRequest) {
       };
     };
 
-    const zai = await ZAI.create();
+    let nicheData: Array<{
+      name: string;
+      description: string;
+      target_audience: string;
+      content_formats: string[];
+      monetization_potential: string;
+    }> = [];
 
-    // Generate niche research using AI
-    const prompt = `You are an expert social media niche researcher. Generate 5 high-potential niche candidates for the ${platform} platform.
+    // Try AI first, fallback to static data
+    try {
+      const zai = await ZAI.create();
+
+      const prompt = `You are an expert social media niche researcher. Generate 5 high-potential niche candidates for the ${platform} platform.
 
 ${niche_focus ? `Focus area hint: ${niche_focus}` : ""}
 
@@ -73,40 +131,72 @@ IMPORTANT: Respond in valid JSON format as an array of objects:
 
 Generate 5 diverse niches with strong monetization potential.`;
 
-    const completion = await zai.chat.completions.create({
-      messages: [
-        {
-          role: "system",
-          content: "You are an expert social media strategist. Always respond with valid JSON.",
-        },
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
-      temperature: 0.7,
-    });
+      const completion = await zai.chat.completions.create({
+        messages: [
+          {
+            role: "system",
+            content: "You are an expert social media strategist. Always respond with valid JSON.",
+          },
+          {
+            role: "user",
+            content: prompt,
+          },
+        ],
+        temperature: 0.7,
+      });
 
-    const responseText = completion.choices[0]?.message?.content || "[]";
-    
-    // Parse the AI response
-    let nicheData: Array<{
-      name: string;
-      description: string;
-      target_audience: string;
-      content_formats: string[];
-      monetization_potential: string;
-    }> = [];
-    
-    try {
-      // Try to extract JSON from the response
+      const responseText = completion.choices[0]?.message?.content || "[]";
+      
+      // Parse the AI response
       const jsonMatch = responseText.match(/\[[\s\S]*\]/);
       if (jsonMatch) {
         nicheData = JSON.parse(jsonMatch[0]);
       }
-    } catch {
-      console.error("Failed to parse AI response as JSON");
-      nicheData = [];
+    } catch (aiError) {
+      console.error("AI generation failed, using fallback:", aiError);
+      // Will use fallback data below
+    }
+
+    // If AI didn't return data, use fallback
+    if (nicheData.length === 0) {
+      console.log("Using fallback niche data");
+      nicheData = [
+        {
+          name: "AI Tools & Automation",
+          description: "Tutorials and reviews of AI tools for productivity and automation. High demand from professionals and businesses looking to optimize workflows.",
+          target_audience: "Professionals, entrepreneurs, and tech enthusiasts",
+          content_formats: ["Tutorials", "Reviews", "Comparison videos"],
+          monetization_potential: "Affiliate marketing, sponsored content, digital products",
+        },
+        {
+          name: "Personal Finance for Gen Z",
+          description: "Financial education content targeting young adults. Covers budgeting, investing basics, and building wealth from scratch.",
+          target_audience: "Young adults 18-35 starting their financial journey",
+          content_formats: ["Explainer videos", "Tips & tricks", "Case studies"],
+          monetization_potential: "Course sales, affiliate partnerships, coaching",
+        },
+        {
+          name: "Home Workout & Fitness",
+          description: "No-equipment workout routines and fitness tips for busy professionals. Focus on quick, effective exercises.",
+          target_audience: "Busy professionals, beginners, home fitness enthusiasts",
+          content_formats: ["Workout routines", "Form tutorials", "Motivation content"],
+          monetization_potential: "Fitness programs, merchandise, sponsorship deals",
+        },
+        {
+          name: "Tech Productivity Hacks",
+          description: "Tips and tricks for maximizing productivity using technology. App reviews, workflow optimizations, and time-saving techniques.",
+          target_audience: "Knowledge workers, students, entrepreneurs",
+          content_formats: ["App reviews", "Workflow tutorials", "Tool comparisons"],
+          monetization_potential: "Affiliate links, consulting, courses",
+        },
+        {
+          name: "Sustainable Living",
+          description: "Eco-friendly lifestyle tips, zero-waste solutions, and sustainable product reviews. Growing audience interest.",
+          target_audience: "Environmentally conscious consumers, families",
+          content_formats: ["Tips & hacks", "Product reviews", "Lifestyle vlogs"],
+          monetization_potential: "Brand partnerships, affiliate marketing, merchandise",
+        },
+      ];
     }
 
     // Generate scores for each niche
